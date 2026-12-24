@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FF14 八人職業抽籤</title>
-<meta name="claude:search" content="FF14 八人隊伍的隨機職業抽籤工具，抽出 2 坦克、2 補師、4 輸出且職業不重複。可單人重抽，搭配轉輪動畫，深藍與金色介面。">
+<meta name="description" content="FF14 八人隊伍的隨機職業抽籤工具，可自訂或隨機分配定位人數且職業不重複。可單人重抽，搭配轉輪動畫，深藍與金色介面。">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@700;900&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
 <style>
 :root{box-sizing:border-box;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#0e1a33;--row:#172647;--text:#eef1f8;--muted:#9fabc8;--gold:#d9bd7a}
@@ -24,24 +24,45 @@ li{--c:#687493}
 li.t{--c:#4a78e0}li.h{--c:#47a85a}li.d{--c:#cf4b50}
 input{width:100%;min-width:0;background:none;border:0;border-bottom:1px solid #ffffff30;color:var(--muted);font:inherit;font-size:.85rem}
 .job{font:700 1.3rem "Noto Serif TC",serif;height:2rem;line-height:2rem;white-space:nowrap}
-.spin .job{animation:roll .08s linear infinite;color:var(--muted)}
-.done .job{animation:pop .4s ease-out}
+.counts label{position:relative;overflow:hidden}
+.spin select:disabled{opacity:1;color:white;-webkit-text-fill-color:white}
+.spin select,.spin .job{animation:roll .08s linear infinite;color:var(--muted)}
+.done select,.done .job{animation:pop .4s ease-out}
 .done::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,#ffe9b080,transparent 65%);transform:translateX(-100%);animation:shine .6s ease-out;pointer-events:none}
 @keyframes roll{from{transform:translateY(-55%);opacity:.3}to{transform:translateY(55%);opacity:.3}}
 @keyframes pop{0%{transform:scale(1.35);color:var(--gold)}100%{transform:scale(1)}}
 @keyframes shine{to{transform:translateX(100%)}}
-@media (prefers-reduced-motion:reduce){.job,li::after{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.job,li::after,.counts select,.counts label::after{animation:none!important}}
 #note,.rec input{width:100%;background:var(--row);border:1px solid #ffffff30;border-radius:3px;color:var(--text);font:inherit;padding:.5rem;margin:.5rem 0}
 #next{width:100%;background:var(--gold);color:#0e1a33;padding:.7rem}
 .info{grid-column:1/-1;font-size:.75rem;color:var(--muted)}
 h2{font:700 1.2rem "Noto Serif TC",serif;margin:1.8rem 0 .5rem}
 .rec{border-top:1px solid #ffffff30;padding:.4rem 0;font-size:.85rem}
 .stat{font-size:.85rem;margin:.3rem 0}
+
+.setup{margin:1rem 0 .6rem;background:var(--row);padding:.8rem;border:1px solid #d9bd7a55;border-radius:5px}
+.head,.counts{display:flex;align-items:center;gap:.45rem}
+.head strong{margin-right:auto}
+.head button{font-size:.82rem;padding:.35rem .5rem}
+.counts{margin:.75rem 0 .45rem}
+.counts label{flex:1;display:flex;align-items:center;justify-content:space-between;background:var(--bg);padding:.35rem .5rem;border-bottom:2px solid #78a4ff}
+.counts label:nth-child(2){border-color:#64ce85}
+.counts label:last-child{border-color:#ec7578}
+select{font:inherit;font-weight:bold;background:var(--bg);border:none;color:white;padding:.2rem}
+small{display:block;color:var(--muted);font-size:.8rem}
+#check{color:var(--gold);margin-top:.2rem}
+@media(max-width:400px){button{padding:.4rem;font-size:.8rem}.counts label{padding:.3rem;font-size:.88rem}.setup{padding:.5rem}.job{font-size:1rem}li{grid-template-columns:4.4rem 1fr auto;gap:.35rem}}
 </style>
 </head>
 <body>
 <main>
 <h1>職業抽籤</h1>
+<section class="setup">
+<div class="head"><strong>本場配置</strong><button id="standard">預設 2／2／4</button><button id="random">隨機職業數</button></div>
+<div class="counts"><label>坦克<select id="t"></select></label><label>補師<select id="h"></select></label><label>輸出<select id="d"></select></label></div>
+<small>同場職業不重複，每人不得連續三場相同定位。</small>
+<small id="check" aria-live="polite"></small>
+</section>
 <p id="msg" aria-live="polite">每位玩家按自己的「抽籤」，定位隨機</p>
 <div class="bar"><button id="all">全部同時抽</button><button id="reset">清除本場</button><button id="copy" disabled>複製結果</button></div>
 <ul id="list"></ul>
@@ -64,24 +85,97 @@ const rand=a=>a[Math.floor(Math.random()*a.length)];
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const idx=s=>slots.indexOf(s);
 const lastJob=i=>hist.length?hist[hist.length-1].picks[i].job:null;
-const pity=i=>hist.length>1&&hist.slice(-2).every(g=>g.picks[i].r==="d");
-// 硬性規則：定位名額、職業不重複、不抽上一場職業、保底
-const allowed=(i,r,job,team)=>job!==lastJob(i)&&!(pity(i)&&r==="d")&&!team.some((x,k)=>k!==i&&x&&(x.job===job))&&team.filter((x,k)=>k!==i&&x&&x.r===r).length<QUOTA[r];
-// 確認剩下的人仍排得出合法組合
-function feasible(team){
-  const open=[...Array(8).keys()].filter(i=>!team[i]).sort((a,b)=>pity(b)-pity(a));
-  if(!open.length)return true;
-  const need=open.filter(pity).length;
-  if(need>4-team.filter(x=>x&&x.r!=="d").length)return false;
-  const i=open[0];
-  return Object.keys(POOL).some(r=>POOL[r].some(job=>{
-    if(!allowed(i,r,job,team))return false;
-    team[i]={r,job};
-    const ok=feasible(team);
-    team[i]=null;
-    return ok;
-  }));
+const roles=Object.keys(POOL);
+const pity=i=>hist.length>=2&&hist.at(-1).picks[i].r===hist.at(-2).picks[i].r?hist.at(-1).picks[i].r:null;
+const allowed=(i,r,job,team)=>job!==lastJob(i)&&pity(i)!==r&&!team.some(x=>x?.job===job)&&team.filter(x=>x?.r===r).length<QUOTA[r];
+
+// 用最大流檢查剩餘玩家、職業及定位名額能否配對。
+function solve(team=[],quota=QUOTA,avoid=false,mix=false){
+  const graph=new Map(),remaining={...quota},taken=new Set(),edges=[];
+  const order=a=>mix?shuffle([...a]):a;
+  function link(a,b,n=1){
+    for(const k of [a,b])if(!graph.has(k))graph.set(k,[]);
+    const e={to:b,n},back={to:a,n:0};
+    e.rev=back;back.rev=e;
+    graph.get(a).push(e);graph.get(b).push(back);
+    return e;
+  }
+  for(const x of team)if(x){remaining[x.r]--;taken.add(x.job)}
+  for(const r of roles){
+    if(remaining[r]<0)return null;
+    link(r,'end',remaining[r]);
+    for(const j of POOL[r])if(!taken.has(j))link(j,r);
+  }
+  const open=order(slots.map(idx).filter(i=>!team[i]));
+  for(const i of open){
+    link('start',i);
+    const bag=order(roles.flatMap(r=>Array(remaining[r]).fill(r)));
+    for(const r of new Set(bag)){
+      if(pity(i)===r)continue;
+      for(const job of order(POOL[r])){
+        if(taken.has(job)||lastJob(i)===job||(avoid&&slots[i].banned.includes(job)))continue;
+        edges.push({i,r,job,e:link(i,job)});
+      }
+    }
+  }
+  function augment(k,seen){
+    if(k==='end')return true;
+    seen.add(k);
+    for(const e of graph.get(k))if(e.n&&!seen.has(e.to)&&augment(e.to,seen)){
+      e.n--;e.rev.n++;return true;
+    }
+    return false;
+  }
+  for(const i of open)if(!augment('start',new Set()))return null;
+  const result=team.slice();
+  for(const {i,r,job,e} of edges)if(!e.n)result[i]={r,job};
+  return result;
 }
+const feasible=team=>!!solve(team);
+let valid=true;
+function config(){
+  const total=roles.reduce((n,r)=>n+QUOTA[r],0);
+  valid=total===8&&feasible([]);
+  $('check').textContent=total!==8?'目前 '+total+' 人，請調整為 8 人。':!valid?'本場保底限制無法符合此配置，請調整或按「隨機職業數」。':slots.some(s=>s.job)?'已開始抽籤，清除本場後可更改人數。':'共 8 人｜可直接抽籤';
+  lock();
+}
+function setQuota(q){
+  Object.assign(QUOTA,q);
+  for(const r of roles)$(r).value=QUOTA[r];
+  $('msg').textContent='每位玩家按自己的「抽籤」，定位隨機';
+  config();
+}
+for(const r of roles){
+  for(let n=0;n<=Math.min(8,POOL[r].length);n++)$(r).add(new Option(n,n));
+  $(r).onchange=()=>setQuota({[r]:Number($(r).value)});
+}
+$('standard').onclick=()=>setQuota({t:2,h:2,d:4});
+$('random').onclick=()=>{
+  const choices=[];
+  for(let t=0;t<=4;t++)for(let h=0;h<=4;h++){
+    const q={t,h,d:8-t-h};
+    if(solve([],q))choices.push(q);
+  }
+  const other=choices.filter(q=>roles.some(r=>q[r]!==QUOTA[r]));
+  if(!choices.length){$('msg').textContent='本場沒有符合規則的配置';return}
+  const result=rand(other.length?other:choices);
+  const labels=roles.map(r=>$(r).parentElement);
+  busy=1;lock();
+  $('check').textContent='共 8 人｜配置抽籤中…';
+  $('msg').textContent='正在抽選坦克、補師與輸出人數…';
+  for(const label of labels)label.className='spin';
+  function finish(){
+    busy=0;setQuota(result);
+    for(const label of labels)label.className='done';
+    $('msg').textContent=`坦克 ${result.t} 人、補師 ${result.h} 人、輸出 ${result.d} 人`;
+  }
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return}
+  const timer=setInterval(()=>{
+    const frame=rand(choices);
+    for(const r of roles)$(r).value=frame[r];
+  },80);
+  setTimeout(()=>{clearInterval(timer);finish()},1500);
+};
 function pickOne(i){
   const s=slots[i],old=s.job;
   const team=slots.map((x,k)=>k!==i&&x.job?{r:x.r,job:x.job}:null);
@@ -102,18 +196,10 @@ function pickOne(i){
   return true;
 }
 function pickAll(){
-  for(const useBans of [true,false]){
-    for(let n=0;n<5000;n++){
-      const roles=shuffle([..."tthhdddd"]),team=[];
-      for(let i=0;i<8;i++){
-        const options=POOL[roles[i]].filter(j=>allowed(i,roles[i],j,team)&&!(useBans&&slots[i].banned.includes(j)));
-        if(!options.length)break;
-        team.push({r:roles[i],job:rand(options)});
-      }
-      if(team.length===8){team.forEach((c,i)=>Object.assign(slots[i],c));return true}
-    }
-  }
-  return false;
+  const team=solve([],QUOTA,true,true)||solve([],QUOTA,false,true);
+  if(!team)return false;
+  team.forEach((c,i)=>Object.assign(slots[i],c));
+  return true;
 }
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({hist,names:slots.map(s=>s.name.value)}))}catch(e){}};
 slots.forEach((s,i)=>{
@@ -127,7 +213,9 @@ slots.forEach((s,i)=>{
 function lock(){
   ["all","reset","next","undo","wipe"].forEach(id=>$(id).disabled=!!busy);
   $("copy").disabled=busy||!slots.some(s=>s.job);
-  slots.forEach(s=>s.btn.disabled=!!busy);
+  for(const id of [...roles,'random','standard'])$(id).disabled=!!busy||slots.some(s=>s.job);
+  $('all').disabled=!!busy||!valid;
+  slots.forEach(s=>s.btn.disabled=!!busy||!valid);
 }
 function show(s){
   s.el.className=s.r||"";
@@ -135,7 +223,7 @@ function show(s){
   s.btn.textContent=s.job?"重抽":"抽籤";
 }
 function spin(list,ms){
-  busy=1;lock();
+  busy=1;config();
   $("msg").textContent="抽籤中…";
   const pool=Object.values(POOL).flat();
   list.forEach(s=>{s.el.className="";void s.el.offsetWidth;s.el.className="spin"});
@@ -160,10 +248,10 @@ function confirmBtn(id,need,action){
 }
 function clearRound(){
   slots.forEach(s=>{s.r=s.job=null;s.banned=[];show(s)});
-  lock();
+  config();
 }
 function render(){
-  slots.forEach((s,i)=>s.info.textContent=(lastJob(i)?`上一場：${lastJob(i)}`:"尚無上一場")+(pity(i)?"｜保底：本場必定坦克或補師":""));
+  slots.forEach((s,i)=>s.info.textContent=(lastJob(i)?`上一場：${lastJob(i)}`:"尚無上一場")+(pity(i)?`｜本場不抽${LABEL[pity(i)]}`:""));
   $("stats").textContent="";
   slots.forEach((s,i)=>{
     const n={t:0,h:0,d:0},jobs={};
@@ -188,7 +276,7 @@ function render(){
 }
 confirmBtn("all",()=>slots.some(s=>s.job),()=>{
   if(pickAll())spin(slots,1500);
-  else $("msg").textContent="排不出符合規則的組合，請刪除最新一場或清除紀錄";
+  else $("msg").textContent="排不出符合規則的組合，請重新調整人數";
 });
 confirmBtn("reset",()=>slots.some(s=>s.job),()=>{clearRound();$("msg").textContent="已清除本場"});
 confirmBtn("undo",()=>hist.length,()=>{hist.pop();save();clearRound();render();$("msg").textContent="已刪除最新一場"});
@@ -209,7 +297,7 @@ try{
   const data=JSON.parse(localStorage.getItem(KEY));
   if(data){hist=data.hist||[];(data.names||[]).forEach((n,i)=>slots[i].name.value=n)}
 }catch(e){}
-render();lock();
+render();setQuota({...QUOTA});
 </script>
 </body>
 </html>
