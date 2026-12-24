@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FF14 八人職業抽籤</title>
+<meta name="claude:search" content="FF14 八人隊伍的隨機職業抽籤工具，抽出 2 坦克、2 補師、4 輸出且職業不重複。可單人重抽，搭配轉輪動畫，深藍與金色介面。">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@700;900&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#0e1a33;--row:#172647;--text:#eef1f8;--muted:#9fabc8;--gold:#d9bd7a}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans TC",sans-serif}
+main{max-width:34rem;margin:auto;padding:1.5rem 1rem}
+h1{font:900 1.9rem "Noto Serif TC",serif;margin:0;text-align:center;letter-spacing:.08em}
+p{color:var(--muted);text-align:center;margin:.4rem 0 1rem;min-height:1.5em;font-size:.9rem}
+button{font:700 .9rem "Noto Sans TC",sans-serif;cursor:pointer;border:1px solid var(--gold);background:none;color:var(--gold);border-radius:3px;padding:.4rem .7rem}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.bar{display:flex;gap:.6rem;margin-bottom:1rem}
+#reset,#copy,#all{flex:1}
+ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--gold);border-bottom:1px solid var(--gold)}
+li{display:grid;grid-template-columns:5.2rem 1fr auto;align-items:center;gap:.6rem;background:var(--row);margin:.3rem 0;padding:.45rem .6rem;border-left:6px solid var(--c);position:relative;overflow:hidden}
+li{--c:#687493}
+li.t{--c:#4a78e0}li.h{--c:#47a85a}li.d{--c:#cf4b50}
+input{width:100%;min-width:0;background:none;border:0;border-bottom:1px solid #ffffff30;color:var(--muted);font:inherit;font-size:.85rem}
+.job{font:700 1.3rem "Noto Serif TC",serif;height:2rem;line-height:2rem;white-space:nowrap}
+.spin .job{animation:roll .08s linear infinite;color:var(--muted)}
+.done .job{animation:pop .4s ease-out}
+.done::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,#ffe9b080,transparent 65%);transform:translateX(-100%);animation:shine .6s ease-out;pointer-events:none}
+@keyframes roll{from{transform:translateY(-55%);opacity:.3}to{transform:translateY(55%);opacity:.3}}
+@keyframes pop{0%{transform:scale(1.35);color:var(--gold)}100%{transform:scale(1)}}
+@keyframes shine{to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){.job,li::after{animation:none!important}}
+#note,.rec input{width:100%;background:var(--row);border:1px solid #ffffff30;border-radius:3px;color:var(--text);font:inherit;padding:.5rem;margin:.5rem 0}
+#next{width:100%;background:var(--gold);color:#0e1a33;padding:.7rem}
+.info{grid-column:1/-1;font-size:.75rem;color:var(--muted)}
+h2{font:700 1.2rem "Noto Serif TC",serif;margin:1.8rem 0 .5rem}
+.rec{border-top:1px solid #ffffff30;padding:.4rem 0;font-size:.85rem}
+.stat{font-size:.85rem;margin:.3rem 0}
+</style>
+</head>
+<body>
+<main>
+<h1>職業抽籤</h1>
+<p id="msg" aria-live="polite">每位玩家按自己的「抽籤」，定位隨機</p>
+<div class="bar"><button id="all">全部同時抽</button><button id="reset">清除本場</button><button id="copy" disabled>複製結果</button></div>
+<ul id="list"></ul>
+<input id="note" aria-label="本場備註" placeholder="本場備註：打了哪一關">
+<button id="next">記錄本場，進入下一場</button>
+<h2>玩家統計</h2><div id="stats"></div>
+<h2>戰績紀錄</h2><div id="history"></div>
+<div class="bar"><button id="undo">刪除最新一場</button><button id="wipe">清除全部紀錄</button></div>
+</main>
+<script>
+const POOL={t:"騎士,戰士,暗黑騎士,絕槍戰士",h:"白魔道士,學者,占星術師,賢者",d:"武僧,龍騎士,忍者,武士,奪魂者,毒蛇劍士,吟遊詩人,機工士,舞者,黑魔道士,召喚士,赤魔道士,繪靈法師"};
+for(const k in POOL)POOL[k]=POOL[k].split(",");
+const LABEL={t:"坦克",h:"補師",d:"輸出"};
+const QUOTA={t:2,h:2,d:4};
+const slots=Array.from({length:8},()=>({r:null,job:null,banned:[]}));
+const $=id=>document.getElementById(id);
+const KEY="ff14-roulette";
+let busy=0,hist=[];
+const rand=a=>a[Math.floor(Math.random()*a.length)];
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const idx=s=>slots.indexOf(s);
+const lastJob=i=>hist.length?hist[hist.length-1].picks[i].job:null;
+const pity=i=>hist.length>1&&hist.slice(-2).every(g=>g.picks[i].r==="d");
+// 硬性規則：定位名額、職業不重複、不抽上一場職業、保底
+const allowed=(i,r,job,team)=>job!==lastJob(i)&&!(pity(i)&&r==="d")&&!team.some((x,k)=>k!==i&&x&&(x.job===job))&&team.filter((x,k)=>k!==i&&x&&x.r===r).length<QUOTA[r];
+// 確認剩下的人仍排得出合法組合
+function feasible(team){
+  const open=[...Array(8).keys()].filter(i=>!team[i]).sort((a,b)=>pity(b)-pity(a));
+  if(!open.length)return true;
+  const need=open.filter(pity).length;
+  if(need>4-team.filter(x=>x&&x.r!=="d").length)return false;
+  const i=open[0];
+  return Object.keys(POOL).some(r=>POOL[r].some(job=>{
+    if(!allowed(i,r,job,team))return false;
+    team[i]={r,job};
+    const ok=feasible(team);
+    team[i]=null;
+    return ok;
+  }));
+}
+function pickOne(i){
+  const s=slots[i],old=s.job;
+  const team=slots.map((x,k)=>k!==i&&x.job?{r:x.r,job:x.job}:null);
+  const all=[];
+  for(const r in POOL)for(const job of POOL[r]){
+    if(job===old||!allowed(i,r,job,team))continue;
+    team[i]={r,job};
+    if(feasible(team))all.push({r,job});
+    team[i]=null;
+  }
+  if(old)s.banned.push(old);
+  let options=all.filter(c=>!s.banned.includes(c.job));
+  if(!options.length){options=all;s.banned=old?[old]:[]}
+  if(!options.length)return false;
+  const roles=[...new Set(options.map(c=>c.r))];
+  const role=rand(roles.flatMap(r=>Array(QUOTA[r]-team.filter((x,k)=>k!==i&&x&&x.r===r).length).fill(r)));
+  Object.assign(s,rand(options.filter(c=>c.r===role)));
+  return true;
+}
+function pickAll(){
+  for(const useBans of [true,false]){
+    for(let n=0;n<5000;n++){
+      const roles=shuffle([..."tthhdddd"]),team=[];
+      for(let i=0;i<8;i++){
+        const options=POOL[roles[i]].filter(j=>allowed(i,roles[i],j,team)&&!(useBans&&slots[i].banned.includes(j)));
+        if(!options.length)break;
+        team.push({r:roles[i],job:rand(options)});
+      }
+      if(team.length===8){team.forEach((c,i)=>Object.assign(slots[i],c));return true}
+    }
+  }
+  return false;
+}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({hist,names:slots.map(s=>s.name.value)}))}catch(e){}};
+slots.forEach((s,i)=>{
+  const li=document.createElement("li");
+  li.innerHTML=`<input aria-label="玩家名稱" value="玩家${i+1}"><div class="job">？</div><button>抽籤</button><div class="info"></div>`;
+  $("list").append(li);
+  s.el=li;s.name=li.children[0];s.out=li.children[1];s.btn=li.children[2];s.info=li.children[3];
+  s.btn.onclick=()=>draw(s);
+  s.name.onchange=()=>{save();render()};
+});
+function lock(){
+  ["all","reset","next","undo","wipe"].forEach(id=>$(id).disabled=!!busy);
+  $("copy").disabled=busy||!slots.some(s=>s.job);
+  slots.forEach(s=>s.btn.disabled=!!busy);
+}
+function show(s){
+  s.el.className=s.r||"";
+  s.out.textContent=s.job||"？";
+  s.btn.textContent=s.job?"重抽":"抽籤";
+}
+function spin(list,ms){
+  busy=1;lock();
+  $("msg").textContent="抽籤中…";
+  const pool=Object.values(POOL).flat();
+  list.forEach(s=>{s.el.className="";void s.el.offsetWidth;s.el.className="spin"});
+  const timer=setInterval(()=>list.forEach(s=>s.out.textContent=rand(pool)),80);
+  setTimeout(()=>{
+    clearInterval(timer);
+    list.forEach(s=>{show(s);s.el.classList.add("done")});
+    busy=0;lock();
+    $("msg").textContent=list.length>1?"全隊抽籤完成":`${list[0].name.value}：${LABEL[list[0].r]} ${list[0].job}`;
+  },ms);
+}
+function draw(s){
+  if(pickOne(idx(s)))spin([s],1000);
+  else $("msg").textContent="沒有其他符合規則的職業，請改用「清除本場」重抽";
+}
+function confirmBtn(id,need,action){
+  const b=$(id),label=b.textContent;let t=0;
+  b.onclick=()=>{
+    if(need()&&!t){b.textContent="再按一次確認";t=setTimeout(()=>{t=0;b.textContent=label},3000);return}
+    clearTimeout(t);t=0;b.textContent=label;action();
+  };
+}
+function clearRound(){
+  slots.forEach(s=>{s.r=s.job=null;s.banned=[];show(s)});
+  lock();
+}
+function render(){
+  slots.forEach((s,i)=>s.info.textContent=(lastJob(i)?`上一場：${lastJob(i)}`:"尚無上一場")+(pity(i)?"｜保底：本場必定坦克或補師":""));
+  $("stats").textContent="";
+  slots.forEach((s,i)=>{
+    const n={t:0,h:0,d:0},jobs={};
+    hist.forEach(g=>{const c=g.picks[i];n[c.r]++;jobs[c.job]=(jobs[c.job]||0)+1});
+    const div=document.createElement("div");div.className="stat";
+    div.textContent=`${s.name.value}（坦 ${n.t}／補 ${n.h}／輸 ${n.d}）${Object.entries(jobs).sort((a,b)=>b[1]-a[1]).map(([j,c])=>`${j}×${c}`).join("、")}`;
+    $("stats").append(div);
+  });
+  $("history").textContent=hist.length?"":"還沒有紀錄。抽完 8 人後按「記錄本場」。";
+  hist.map((g,n)=>[g,n]).reverse().forEach(([g,n])=>{
+    const d=document.createElement("details");d.className="rec";
+    const sum=document.createElement("summary");
+    const title=()=>sum.textContent=`第 ${n+1} 場　${g.note||"未填備註"}`;
+    title();
+    const input=document.createElement("input");
+    input.value=g.note;input.setAttribute("aria-label",`第 ${n+1} 場備註`);
+    input.oninput=()=>{g.note=input.value;title();save()};
+    d.append(sum,input);
+    g.picks.forEach((c,i)=>{const row=document.createElement("div");row.textContent=`${slots[i].name.value}：${LABEL[c.r]} ${c.job}`;d.append(row)});
+    $("history").append(d);
+  });
+}
+confirmBtn("all",()=>slots.some(s=>s.job),()=>{
+  if(pickAll())spin(slots,1500);
+  else $("msg").textContent="排不出符合規則的組合，請刪除最新一場或清除紀錄";
+});
+confirmBtn("reset",()=>slots.some(s=>s.job),()=>{clearRound();$("msg").textContent="已清除本場"});
+confirmBtn("undo",()=>hist.length,()=>{hist.pop();save();clearRound();render();$("msg").textContent="已刪除最新一場"});
+confirmBtn("wipe",()=>hist.length,()=>{hist=[];save();clearRound();render();$("msg").textContent="已清除全部紀錄"});
+$("next").onclick=()=>{
+  if(slots.some(s=>!s.job)){$("msg").textContent="8 位都抽完才能記錄本場";$("msg").scrollIntoView({block:"center"});return}
+  hist.push({note:$("note").value.trim(),picks:slots.map(s=>({r:s.r,job:s.job}))});
+  $("note").value="";save();clearRound();render();
+  $("msg").textContent=`已記錄，開始第 ${hist.length+1} 場`;
+  $("msg").scrollIntoView({block:"center"});
+};
+$("copy").onclick=async()=>{
+  const text=slots.map(s=>s.job?`${s.name.value}：${LABEL[s.r]} ${s.job}`:`${s.name.value}：尚未抽籤`).join("\n");
+  try{await navigator.clipboard.writeText(text);$("msg").textContent="已複製結果，可貼到聊天室"}
+  catch(e){$("msg").textContent="無法自動複製，請改用截圖分享"}
+};
+try{
+  const data=JSON.parse(localStorage.getItem(KEY));
+  if(data){hist=data.hist||[];(data.names||[]).forEach((n,i)=>slots[i].name.value=n)}
+}catch(e){}
+render();lock();
+</script>
+</body>
+</html>
